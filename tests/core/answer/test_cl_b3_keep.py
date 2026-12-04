@@ -55,6 +55,7 @@ RUN_PROPERTIES = S0_RUN_PROPERTIES | {
     "idempotency_ttl_s",
     "after",
     "callback",
+    "drop_scratch",  # purge design, drop_scratch (decision 2026-12-04)
 }
 
 # A property or enum value that names a keep or cleanup choice.

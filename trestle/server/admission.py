@@ -297,6 +297,9 @@ class Admission:
         refused_ttl = _refuse_ttl(req, config.max_ttl_s)
         if refused_ttl is not None:
             return refused_ttl
+        refused_drop_scratch = _refuse_drop_scratch(req)
+        if refused_drop_scratch is not None:
+            return refused_drop_scratch
         after = chain.parse_after(req.after) if req.after is not None else None
         if isinstance(after, str):
             return _refused(codes.INVALID_ARGS, after)
@@ -579,6 +582,22 @@ def _refuse_ttl(req: AdmitRequest, max_ttl_s: int) -> AdmitResultRefused | None:
     )
 
 
+def _refuse_drop_scratch(req: AdmitRequest) -> AdmitResultRefused | None:
+    """Purge design (agents): `drop_scratch` omitted (the default, "on_success") or one of the three
+    policies; anything else is refused `admission.invalid_args` before a run id."""
+    # lazy: gc imports this module through its own imports
+    from trestle.server.gc import DROP_SCRATCH_POLICIES
+
+    if req.drop_scratch is None or (
+        isinstance(req.drop_scratch, str) and req.drop_scratch in DROP_SCRATCH_POLICIES
+    ):
+        return None
+    allowed = ", ".join(sorted(DROP_SCRATCH_POLICIES))
+    return _refused(
+        codes.INVALID_ARGS, f"drop_scratch {req.drop_scratch!r} must be one of {allowed}"[:200]
+    )
+
+
 def _plan_refusal(refusal: compiler.Refusal) -> AdmitResultRefused:
     """A plan refusal as the request's outcome: the plan code, naming the identifier (and, for an
     unknown identifier, where the valid ones are listed)."""
@@ -823,6 +842,9 @@ def write_admitted_run(
             )
         if retry_of is not None:
             created_fields["retry_of"] = retry_of
+        if req.drop_scratch is not None:
+            # only when given: an absent field reads as "on_success" (gc.drop_scratch_policy)
+            created_fields["drop_scratch"] = req.drop_scratch
         if req.callback is not None:
             # fixed at admission like the args; a join never changes it (Q-2)
             created_fields["callback"] = req.callback

@@ -139,6 +139,7 @@ class ControlSurface:
         idempotency_ttl_s: float | None = None,
         after: dict[str, Any] | None = None,
         callback: str | None = None,
+        drop_scratch: str | None = None,
     ) -> RequestOutcome | RunView:
         refused = _refuse_completion(completion, wait_ms)
         if refused is not None:
@@ -154,6 +155,7 @@ class ControlSurface:
                 idempotency_ttl_s=idempotency_ttl_s,
                 after=after,
                 callback=callback,
+                drop_scratch=drop_scratch,
             )
         ).result()
         if result.tag == "refused":
@@ -207,6 +209,7 @@ class ControlSurface:
         after: dict[str, Any] | None = None,
         observe: ViewObserver | None = None,
         callback: str | None = None,
+        drop_scratch: str | None = None,
     ) -> RequestOutcome | RunView:
         refused = _refuse_completion(completion, wait_ms)
         if refused is not None:
@@ -224,6 +227,7 @@ class ControlSurface:
                 idempotency_ttl_s=idempotency_ttl_s,
                 after=after,
                 callback=callback,
+                drop_scratch=drop_scratch,
             )
         )
         try:
@@ -370,6 +374,9 @@ class ControlSurface:
 
     def unpin(self, target: str) -> RequestOutcome:
         return self.project.unpin(target)
+
+    def drop_scratch(self, run_id: str) -> dict[str, Any] | RequestOutcome:
+        return self.project.drop_scratch(run_id)
 
     def list_plugins(self) -> dict[str, Any]:
         return self.project.list_plugins().to_dict()

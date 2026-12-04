@@ -483,8 +483,7 @@ def _restart(home: Path):  # noqa: ANN202
 
 def _stop(kernel) -> None:  # noqa: ANN001
     kernel.callbacks.join(10)
-    if kernel.reaper is not None:
-        kernel.reaper.stop()
+    kernel.stop_service()  # the reaper, the scratch reclaimer and the periodic GC
     if kernel.server_lock is not None:
         kernel.server_lock.close()
 

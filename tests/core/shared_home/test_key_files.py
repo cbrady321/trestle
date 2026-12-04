@@ -252,7 +252,8 @@ def test_a_key_whose_run_is_gone_is_free_and_gc_removes_its_entry(tmp_path: Path
     keep_nothing = TrestleConfig(
         retention=RetentionConfig(metadata_days=0, artifact_days=0, abandoned_hours=0)
     )
-    assert run_gc(home, keep_nothing).runs_removed == 1
+    # the key outlives the run: GC removes the run once the key has expired (purge design, key live)
+    assert run_gc(home, keep_nothing, now=time.time() + 2 * 86400).runs_removed == 1
     assert keys.read_entries(home, "k:gone") == []
     assert not keys.key_path(home, "k:gone").exists()
 

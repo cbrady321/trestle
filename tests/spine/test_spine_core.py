@@ -4,7 +4,7 @@ run by CI job `spine` (`pytest -m spine`) under gate `ci-spine`.
 Each test is one walk of the design's section 6.1, driven through the MC-12 MCP host, i.e. the
 same tools an agent calls: W-0 (a plugin raises under `completion="terminal"`), W-0b (a cancel
 reaches the whole tree), W-0c (the server is killed mid-run and restarts), the deadline stop, and
-the contract anchors (ten tools within the byte budget, `completion` documented in the schema).
+the contract anchors (eleven tools within the byte budget, `completion` documented in the schema).
 The planted-defect test proves the gate can fail: with the child's own session restored, the
 W-0b oracle refuses.
 
@@ -34,7 +34,7 @@ from trestle.common.types import RunView
 pytestmark = pytest.mark.spine
 
 TOOLS_LIST_BYTE_BUDGET = 8192
-TEN_TOOLS = {
+ELEVEN_TOOLS = {
     "run",
     "await_runs",
     "cancel",
@@ -45,6 +45,7 @@ TEN_TOOLS = {
     "list_plugins",
     "describe_plugin",
     "publish_plugin",
+    "drop_scratch",
 }
 # A plugin that outlives every check; each run is ended by the test before it finishes.
 LONG_S = tolerances.JOIN_WAIT_S * 6
@@ -257,7 +258,7 @@ def test_contract_anchors_ten_tools_and_completion_in_one_call(tmp_path: Path) -
     with _host(tmp_path) as host:
         raw = host.tools_list_raw()
         tools = json.loads(raw)["result"]["tools"]
-        assert {tool["name"] for tool in tools} == TEN_TOOLS
+        assert {tool["name"] for tool in tools} == ELEVEN_TOOLS
         # the definitions an agent reads stay within the byte budget with `completion` added
         definitions = json.dumps(
             [

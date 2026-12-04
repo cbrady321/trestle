@@ -47,7 +47,7 @@ from trestle.server.projection import (
     load_index,
     write_summary_json,
 )
-from trestle.server.recovery import find_run_dir
+from trestle.server.recovery import find_run_dir, open_run
 from trestle.server.registry import Registry
 from trestle.server.runs import RunRegistry
 from trestle.server.runstate import trusted_state
@@ -133,7 +133,10 @@ class Project:
             state = trusted_state(run_dir) if run_dir is not None else None
             if run_dir is not None and state is not None and state["state"] in NON_TERMINAL_STATES:
                 return _live_view(run_id, run_dir, state)
-            ledger = RunLedger.open(ledger_path(run_dir)) if run_dir is not None else None
+            # a settled run can be renamed away by GC at any moment: `open_run` reads it as
+            # unknown, never as the `queued` an empty ledger projects
+            opened = open_run(self.home, run_id)
+            ledger = opened[1] if opened is not None else None
             if ledger is None:
                 child = self._child_view(run_id, caller_session)
                 if child is not None:
@@ -474,7 +477,13 @@ class Project:
                 retryable=False,
                 origin="projection",
             )
-        PinStore.open(self.home).pin(target)
+        if not PinStore.open(self.home).pin(target):
+            return RequestOutcome(
+                code=codes.INVALID_HANDLE,
+                message=f"unknown pin target: {target}",
+                retryable=False,
+                origin="projection",
+            )
         return RequestOutcome(
             code=codes.PIN_ACCEPTED,
             message=f"pinned {target}",
@@ -497,6 +506,28 @@ class Project:
             retryable=False,
             origin="projection",
         )
+
+    def drop_scratch(self, run_id: Handle) -> dict[str, object] | RequestOutcome:
+        """An agent's "done with this run": free a settled run's `work/` now, whatever its
+        drop_scratch policy (gc.drop_run_scratch); its record, result and artifacts stay."""
+        from trestle.server.gc import DROP_NOT_FOUND, DROP_PINNED, drop_run_scratch
+
+        if not run_id or run_id.startswith("/") or ".." in run_id or "/" in run_id:
+            return _projection_refusal(
+                codes.INVALID_HANDLE, f"invalid drop_scratch target: {run_id}"
+            )
+        freed = drop_run_scratch(self.home, run_id)
+        if freed == DROP_NOT_FOUND:
+            return _projection_refusal(codes.INVALID_HANDLE, f"unknown run: {run_id}")
+        if freed == DROP_PINNED:
+            return _projection_refusal(
+                codes.DROP_SCRATCH_PINNED, f"run {run_id} is pinned; unpin it to drop its scratch"
+            )
+        if isinstance(freed, str):  # not settled: still running, or ended and not yet finalized
+            return _projection_refusal(
+                codes.NOT_FINALIZED, f"run {run_id} has not settled yet", retryable=True
+            )
+        return {"run_id": run_id, "freed_bytes": freed}
 
     def list_plugins(self) -> CatalogView:
         catalog = self.registry.catalog()
@@ -962,3 +993,7 @@ def _join_satisfied(views: list[RunView], mode: JoinMode) -> bool:
             return True
         return all(not _is_non_terminal(view.state) for view in views)
     return False
+
+
+def _projection_refusal(code: str, message: str, *, retryable: bool = False) -> RequestOutcome:
+    return RequestOutcome(code=code, message=message, retryable=retryable, origin="projection")

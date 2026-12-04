@@ -88,6 +88,7 @@ def test_tools_list_stays_within_byte_budget(
         deadline_s: float | None = None,
         idempotency_ttl_s: float | None = None,
         after: dict[str, object] | None = None,
+        drop_scratch: str | None = None,
     ) -> dict[str, object]:
         return {"stub": True}
 
@@ -122,6 +123,10 @@ def test_tools_list_stays_within_byte_budget(
 
     @mcp.tool
     def unpin(target: str) -> dict[str, object]:
+        return {"stub": True}
+
+    @mcp.tool
+    def drop_scratch(run_id: str) -> dict[str, object]:
         return {"stub": True}
 
     @mcp.tool
@@ -165,5 +170,6 @@ def test_ten_tool_names_registered_in_server_module() -> None:
         "list_plugins",
         "describe_plugin",
         "publish_plugin",
+        "drop_scratch",
     ):
         assert f"def {name}(" in source

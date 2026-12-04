@@ -12,3 +12,6 @@
   `limits_exceeded` names the limit. A refused `attach` returns the empty string.
 - Credential values are scrubbed from every artifact. A binary artifact that holds one is
   refused.
+- The run's `work/` is scratch: it goes once a succeeded run ends, a failed one's after
+  `keep_failed_work_hours`. `run(..., drop_scratch="always"|"never")` changes that;
+  `drop_scratch(run_id)` frees it now. Artifacts and the record are kept.

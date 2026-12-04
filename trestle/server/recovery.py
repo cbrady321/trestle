@@ -394,6 +394,19 @@ def find_run_dir(home: Path, run_id: str) -> Path | None:
     return None
 
 
+def open_run(home: Path, run_id: str) -> tuple[Path, RunLedger] | None:
+    """Resolve and open a run by id. None when there is no such run, or when it vanished between
+    the two steps (GC renames a removed run to a dot name): a ledger with no `created` row is an
+    unknown run, never a `queued` one (purge design, readers caught mid-removal)."""
+    run_dir = find_run_dir(home, run_id)
+    if run_dir is None:
+        return None
+    ledger = RunLedger.open(ledger_path(run_dir))
+    if not ledger.has_kind("created"):
+        return None
+    return run_dir, ledger
+
+
 def seed_interrupted_run(home: Path, run_id: str, *, last_kind: str = "started") -> Path:
     """Test helper — create a run dir stopped mid-flight: a run with no owner (its `created` row
     names none, as a v0.3.0 run's) and its live marker, so the reaper finalizes it."""

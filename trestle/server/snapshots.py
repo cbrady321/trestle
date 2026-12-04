@@ -7,6 +7,7 @@ import dataclasses
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 
 import trestle
@@ -16,6 +17,7 @@ from trestle.common.fsutil import atomic_write, sha256_bytes
 from trestle.common.ids import DECLARED_TREE_SLOT_EMPTY, generate_snapshot_id
 from trestle.common.plan.declared import DeclaredTree
 from trestle.common.types import DeclaredMetadata, PluginSnapshot
+from trestle.server.home import SNAPSHOTS_LOCK, file_lock, locks_dir
 from trestle.server.plugin_schema import (
     EntryError,
     declared_from_source,
@@ -212,7 +214,12 @@ def materialize_snapshot(
         declared_tree=DECLARED_TREE_SLOT_EMPTY if tree is None else tree.digest,
     )
     snap_dir = home / "snapshots" / snapshot_id
-    snap_dir.mkdir(parents=True, exist_ok=True)
+    # Under the snapshots lock the directory is created or its mtime refreshed, so snapshot GC's
+    # re-check (same lock) either sees a young directory and keeps it, or has already renamed it
+    # away and this recreates a whole one (purge design, section 4).
+    with file_lock(locks_dir(home) / SNAPSHOTS_LOCK):
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        os.utime(snap_dir)
     dest = snap_dir / "plugin.py"
     if not dest.exists():
         # Whole or absent: a concurrent materialization or a reader never sees a part-written

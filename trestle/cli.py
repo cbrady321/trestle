@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -101,6 +103,28 @@ def main(argv: list[str] | None = None) -> int:
         "recover", help="Reap runs whose server died, then run a retention sweep"
     )
     _add_home_arg(recover)
+
+    purge = sub.add_parser(
+        "purge",
+        help="Free disk: the scratch of every settled run (and, with a flag, whole settled runs)",
+    )
+    _add_home_arg(purge)
+    purge.add_argument(
+        "--older-than",
+        metavar="DURATION",
+        help="Also remove whole settled runs finished longer ago than this (30m, 12h, 7d)",
+    )
+    purge.add_argument("--all", action="store_true", help="Also remove every settled run")
+    purge.add_argument(
+        "--dry-run", action="store_true", help="Report what would be removed; remove nothing"
+    )
+    purge.add_argument("--json", action="store_true", help="Print the GC report as JSON")
+    purge.add_argument(
+        "--wait-s",
+        type=float,
+        metavar="SECONDS",
+        help="How long to wait for a running GC pass (default 120)",
+    )
 
     pin = sub.add_parser("pin", help="Pin a run or artifact for retention")
     pin.add_argument("target", help="Run id or artifact id to pin")
@@ -215,6 +239,15 @@ def _dispatch(args: argparse.Namespace) -> int:
         )
     if args.command == "recover":
         return run_recover(home=args.home)
+    if args.command == "purge":
+        return _purge_cli(
+            home=args.home,
+            older_than=args.older_than,
+            all_runs=args.all,
+            dry_run=args.dry_run,
+            as_json=args.json,
+            wait_s=args.wait_s,
+        )
     if args.command == "pin":
         return _pin_cli(target=args.target, home=args.home)
     if args.command == "unpin":
@@ -262,6 +295,77 @@ def _service_cli(args: argparse.Namespace) -> int:
     except ServiceError as exc:
         print(f"trestle service: {exc}", file=sys.stderr)
         return exc.code
+
+
+_DURATION = re.compile(r"(\d+)([smhdw])")
+_DURATION_UNIT_S = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+
+
+def _parse_duration(text: str) -> float | None:
+    match = _DURATION.fullmatch(text.strip())
+    if match is None:
+        return None
+    return float(int(match.group(1)) * _DURATION_UNIT_S[match.group(2)])
+
+
+def _purge_cli(
+    *,
+    home: str | None,
+    older_than: str | None,
+    all_runs: bool,
+    dry_run: bool,
+    as_json: bool,
+    wait_s: float | None,
+) -> int:
+    """`trestle purge` (purge design, section 5). Exit 0 when the purge ran (items kept or not),
+    75 when a GC pass held `locks/gc.lock` past the wait, 1 on an error (a bad `--older-than`,
+    both `--older-than` and `--all`, an unreadable home), 2 a refused home."""
+    from trestle.server.config import load_config
+    from trestle.server.doctor import gc_lines
+    from trestle.server.gc import PURGE_WAIT_S, GCBusy, purge
+    from trestle.server.home import check_home
+
+    older_than_s: float | None = None
+    if older_than is not None:
+        older_than_s = _parse_duration(older_than)
+        if older_than_s is None:
+            print(
+                f"trestle purge: bad --older-than {older_than!r} (use 30m, 12h, 7d)",
+                file=sys.stderr,
+            )
+            return 1
+        if all_runs:
+            print("trestle purge: --older-than and --all are exclusive", file=sys.stderr)
+            return 1
+    trestle_home = Path(home) if home else default_home()
+    check_home(trestle_home)
+    try:
+        report = purge(
+            trestle_home,
+            older_than_s=older_than_s,
+            all_runs=all_runs,
+            dry_run=dry_run,
+            wait_s=PURGE_WAIT_S if wait_s is None else wait_s,
+            config=load_config(trestle_home),
+        )
+    except GCBusy:
+        print(
+            "trestle purge: a GC pass is running (the first pass after an upgrade can take "
+            "minutes); try again shortly",
+            file=sys.stderr,
+        )
+        return 75
+    except OSError as exc:
+        print(f"trestle purge: {exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(report.as_dict(), sort_keys=True))
+        return 0
+    print(f"trestle home: {trestle_home}" + (" (dry run: nothing removed)" if dry_run else ""))
+    for line in gc_lines(report):
+        print(line)
+    print(f"bytes_held: {report.storage_bytes}")
+    return 0
 
 
 def _pin_cli(*, target: str, home: str | None) -> int:

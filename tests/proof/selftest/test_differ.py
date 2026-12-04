@@ -206,6 +206,17 @@ def test_key_entry_does_not_excuse_type_change() -> None:
     assert _fdiff(KEY_GOLDEN, current, KEY)[0] == ["$.frames.ok.a"]
 
 
+def test_key_names_an_item_appended_past_the_golden_end() -> None:
+    appended = [_entry(keys=["$.fields[2]"])]
+    current = {"frames": {"ok": {"a": "int"}}, "fields": ["a", "b", "c"]}
+    assert _fdiff(KEY_GOLDEN, current, appended) == ([], [], 0)
+    # only the named position: a second appended item, or an insertion before the end, fails
+    longer = {"frames": {"ok": {"a": "int"}}, "fields": ["a", "b", "c", "d"]}
+    assert _fdiff(KEY_GOLDEN, longer, appended)[1] == ["$.fields[3]"]
+    inserted = {"frames": {"ok": {"a": "int"}}, "fields": ["a", "c", "b"]}
+    assert _fdiff(KEY_GOLDEN, inserted, appended)[0] == ["$.fields[1]"]
+
+
 def test_key_stale_entry_is_reported() -> None:
     assert _fdiff(KEY_GOLDEN, KEY_GOLDEN, KEY) == ([], [], 1)
 

@@ -21,5 +21,8 @@ def run_ops_server(
     # a full kernel: it registers and reaps like any server (v0.3.1)
     kernel.start_service(port=port)
     app = create_app(kernel)
-    uvicorn.run(app, host=LOOPBACK_HOST, port=port, log_level="warning")
+    try:
+        uvicorn.run(app, host=LOOPBACK_HOST, port=port, log_level="warning")
+    finally:
+        kernel.stop_service()
     return 0

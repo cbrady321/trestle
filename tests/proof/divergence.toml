@@ -1951,3 +1951,39 @@ docs = ["docs/agents.md", "docs/agent-console-mcp.md", "docs/security.md"]
 due_checkpoint = "run callbacks"
 direction = "additive"
 authorized_by = "run callbacks design, The argument (admission.callback_not_allowed, new, not retryable)"
+
+# Purge design, "Agents: cleanup without asking" (docs/proposals/2026-12-03-purge-design.md,
+# decision 2026-12-04): run(drop_scratch=...), the scratch policy recorded in the `created` row, and
+# the `drop_scratch` tool (registered last, so the ten S0 tools keep their positions), with its new code.
+# Additive.
+
+[[entry]]
+id = "ADD-tools-list-run-drop-scratch"
+facet = "tools_list"
+row_or_k = "MC-16"
+docs = ["docs/agents.md"]
+due_checkpoint = "purge (agents)"
+direction = "additive"
+keys = ["$.tools[0].inputSchema.properties.drop_scratch"]
+authorized_by = "purge design, Agents: cleanup without asking (run(..., drop_scratch=...))"
+
+[[entry]]
+id = "ADD-tools-list-drop-scratch"
+facet = "tools_list"
+row_or_k = "MC-16"
+docs = ["docs/agents.md", "docs/agent-console-mcp.md"]
+due_checkpoint = "purge (agents)"
+direction = "additive"
+keys = ["$.tools[10]"]
+items = [{ path = "$.tool_names", value = "drop_scratch" }]
+authorized_by = "purge design, Agents: cleanup without asking (the MCP tool drop_scratch(run_id))"
+
+[[entry]]
+id = "ADD-code-projection-drop-scratch-pinned"
+facet = "refusal_codes"
+row_or_k = "V-11"
+codes = ["projection.drop_scratch_pinned"]
+docs = ["docs/agents.md"]
+due_checkpoint = "purge (agents)"
+direction = "additive"
+authorized_by = "purge design, Agents: cleanup without asking (drop_scratch refuses a pinned run)"

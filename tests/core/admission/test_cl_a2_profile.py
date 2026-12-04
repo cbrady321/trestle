@@ -1,5 +1,5 @@
 """CL-A2 the service profile (MC-CORE-07, WR-AUTH-1/2/4/5): `config.toml [profile]` picks `full`
-(default: ten tools, any published plugin) or `restricted` (no `publish_plugin`, only allowlisted
+(default: eleven tools, any published plugin) or `restricted` (no `publish_plugin`, only allowlisted
 plugins, `cancel` scoped to the session that started a run).
 
 Every timing bound comes from `tests.proof.tolerances` (SA-05); no timing literal appears here.
@@ -35,6 +35,7 @@ FULL_TOOLS = (
     "list_plugins",
     "describe_plugin",
     "publish_plugin",
+    "drop_scratch",
 )
 # A plugin that outlives the whole test; the run holding it is cancelled before the test ends.
 LONG_S = tolerances.JOIN_WAIT_S * 6
@@ -107,7 +108,7 @@ def test_restricted_profile_listing_and_allowlist(tmp_path: Path) -> None:
     config_path = _write_profile(home, PROFILE_RESTRICTED, [ALLOWED])
     config_bytes = config_path.read_bytes()
     with mcp_host.McpHost(home=home) as host:
-        # the restricted listing: nine tools, no publish_plugin
+        # the restricted listing: ten tools, no publish_plugin
         names = _tool_names(host)
         assert names == [name for name in FULL_TOOLS if name != "publish_plugin"], names
 
@@ -323,6 +324,9 @@ POLICY: dict[tuple[str, str], str] = {
     ): "validated",  # one of run and key, when, match; an unknown run refused
     # an http(s) URL to loopback or the operator's [callbacks] allow, never Trestle's own port
     ("run", "callback"): "validated",
+    # on_success | always | never, refused admission.invalid_args outside it (a server-side check,
+    # like `completion`); the scratch policy the operator's 2026-12-04 decision gives agents
+    ("run", "drop_scratch"): "closed",
     ("await_runs", "run_ids"): "validated",  # handles that must resolve
     ("await_runs", "keys"): "validated",  # keys some run used
     ("await_runs", "mode"): "closed",  # all | any | first_failure
@@ -335,6 +339,7 @@ POLICY: dict[tuple[str, str], str] = {
     ("fetch", "window"): "closed",  # kind is an enumeration
     ("pin", "target"): "validated",
     ("unpin", "target"): "validated",
+    ("drop_scratch", "run_id"): "validated",  # a run that must exist, be settled and not be pinned
     ("describe_plugin", "plugin_id"): "validated",
     ("publish_plugin", "source"): "validated",  # publication checks it; full profile only
     ("publish_plugin", "name"): "validated",
@@ -351,6 +356,7 @@ CLOSED_REFUSALS: list[tuple[str, dict[str, Any], str | None]] = [
         {"plugin": ALLOWED, "callback": "http://example.com/x"},
         codes.ADMISSION_CALLBACK_NOT_ALLOWED,
     ),
+    ("run", {"plugin": ALLOWED, "drop_scratch": "bogus"}, codes.INVALID_ARGS),
     ("await_runs", {"run_ids": ["r_none"], "mode": "bogus"}, codes.PROJECTION_INVALID_ARGS),
     ("query", {"view": "bogus"}, codes.INVALID_VIEW),
     (

@@ -398,7 +398,7 @@ def _check_common(served: dict[str, object], *, restricted: bool) -> None:
 def test_served_under_the_full_profile(serve_home: Path) -> None:
     served = _read_served(serve_home)
     tools = served["tools"]
-    assert isinstance(tools, set) and len(tools) == 10  # the tool surface is unchanged
+    assert isinstance(tools, set) and len(tools) == 11  # the tool surface is unchanged
     _check_common(served, restricted=False)
 
 
@@ -408,7 +408,7 @@ def test_served_under_the_restricted_profile(serve_home: Path) -> None:
     )
     served = _read_served(serve_home)
     tools = served["tools"]
-    assert isinstance(tools, set) and "publish_plugin" not in tools and len(tools) == 9
+    assert isinstance(tools, set) and "publish_plugin" not in tools and len(tools) == 10
     _check_common(served, restricted=True)
     for text in (served["index"], served["publishing"]):
         assert isinstance(text, str) and "runtime publishing is unavailable" in text

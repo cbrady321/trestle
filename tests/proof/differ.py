@@ -95,6 +95,7 @@ def drop_named_additive_codes(unexpected: list[str], current: object) -> list[st
 # `facet = <a d1 facet>` and `direction = "additive"` may carry selectors, each
 # naming exactly one kind of growth of the S0 golden:
 #   keys  = ["$.frames.*.cleanup"]                              a dict key added
+#           (or an item appended past the end of an unaligned list: "$.tools[10]")
 #   items = [{ path = "$.sequences.*", value = "group_stop" }]  a list item
 #           inserted: the golden list must then be an ordered subsequence of
 #           the current list, and every extra item must equal a named `value`
@@ -241,7 +242,16 @@ def _named(
                     out.missing.append(f"{path}[{i}]")
                 else:
                     _named(item, current[i], f"{path}[{i}]", sels, out, strict)
-            out.unexpected += [f"{path}[{i}]" for i in range(len(golden), len(current))]
+            for i in range(len(golden), len(current)):
+                # an item appended past the golden's end is named like a dict key (`$.tools[10]`)
+                child = f"{path}[{i}]"
+                hit = next(
+                    (s for s in sels if s.kind == "key" and _path_matches(s.path, child)), None
+                )
+                if hit is not None:
+                    out.used.add(hit)
+                else:
+                    out.unexpected.append(child)
             return
         # The golden list must be an ordered subsequence of the current one.
         # Greedy earliest matching is optimal: a current item equal to the

@@ -44,6 +44,9 @@ ADMISSION_LOCK = "admission.lock"
 ADMISSION_HOLDER = "admission.holder"
 GC_LOCK = "gc.lock"
 PINS_LOCK = "pins.lock"
+# purge design: held by materialize_snapshot around mkdir + utime and by snapshot GC around its
+# re-check and rename, so a materialize never lands in a snapshot GC is removing
+SNAPSHOTS_LOCK = "snapshots.lock"
 REGISTRY_LOCK = "registry.lock"
 OWNER_LOCK = "owner.lock"
 # A run being admitted is built as `runs/<month>/.adm-<run_id>` and renamed into place once its
@@ -380,6 +383,9 @@ class Ownership:
     server_id: str
     _fds: dict[str, int] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    # purge design: called with the run id once `release` removed a terminal run's marker (the
+    # service's scratch reclaimer); outside the admission lock, its exceptions swallowed
+    on_released: Callable[[str], None] | None = field(default=None, repr=False, compare=False)
 
     def adopt(self, run_id: str, fd: int) -> None:
         with self._lock:
@@ -404,6 +410,7 @@ class Ownership:
             fd = self._fds.pop(run_id, None)
         if fd is None:
             return
+        released = False
         try:
             marker = read_marker(self.home, run_id)
             run_dir = marked_run_dir(self.home, run_id, marker)
@@ -415,12 +422,17 @@ class Ownership:
                 with admission_lock(self.home):
                     if terminal:
                         remove_marker(self.home, run_id)
+                        released = True
                     if locked is not None:
                         locked()
         except (HomeBusy, OSError):
             pass
         finally:
             os.close(fd)
+        hook = self.on_released
+        if released and hook is not None:
+            with contextlib.suppress(Exception):
+                hook(run_id)
 
     def drop_all(self) -> None:
         """Close every owner lock and touch nothing else: what the process's exit does. A test

@@ -23,6 +23,7 @@ from trestle.server.conductor import Conductor
 from trestle.server.config import ProfileConfig, load_config
 from trestle.server.control import ControlSurface
 from trestle.server.credentials import load_credentials
+from trestle.server.gc import GCLoop, ScratchReclaimer
 from trestle.server.home import (
     Ownership,
     ServerLock,
@@ -62,6 +63,10 @@ class Kernel:
     # run callbacks: the sender of this home's pending callbacks (a run of this kernel's is kicked
     # when it completes; a serving process also goes through the pending folder)
     callbacks: CallbackSender | None = field(default=None, repr=False)
+    # purge design sections 1 and 2: a serving process's scratch reclaimer and periodic GC (a CLI
+    # kernel has neither)
+    reclaimer: ScratchReclaimer | None = field(default=None, repr=False)
+    gc_loop: GCLoop | None = field(default=None, repr=False)
 
     @property
     def server_id(self) -> str:
@@ -72,12 +77,21 @@ class Kernel:
         """What a serving process adds to its kernel (`trestle serve`, `trestle ops serve`): the
         soft RLIMIT_NOFILE raised to the hard limit, its lock file `home/servers/<id>.lock`
         (naming the snapshots it serves, kept current on every registry change) and the reaper
-        thread, every 10 s, woken early by a waiter whose run's owner is gone."""
+        thread, every 10 s, woken early by a waiter whose run's owner is gone, the scratch
+        reclaimer (fed by `Ownership.on_released` and `Reaper.on_finished`) and the periodic GC."""
         if self.server_lock is not None:
             return
         raise_nofile_limit()
         lock = ServerLock.acquire(self.home, self.server_id, port=port, version=version)
         self.server_lock = lock
+        # after the lock: a start that fails to acquire it leaves no cleanup threads behind
+        config = load_config(self.home)
+        self.reclaimer = ScratchReclaimer(self.home, config)
+        self.gc_loop = GCLoop(self.home, config)
+        self.reclaimer.start()
+        self.gc_loop.start()
+        if self.ownership is not None:
+            self.ownership.on_released = self.reclaimer.enqueue
         lock.update(snap.snapshot_id for snap in self.registry.snapshots.values())
         self.registry.on_change = lambda snaps: lock.update(s.snapshot_id for s in snaps.values())
         self.control.version = version
@@ -88,6 +102,8 @@ class Kernel:
             if self.sessions is not None:
                 self.reaper.on_pass = _chain(self.reaper.on_pass, self.sessions.sweep)
             self.control.project.on_owner_gone = self.reaper.wake
+            if self.reclaimer is not None:
+                self.reaper.on_finished = self.reclaimer.enqueue
             if self.callbacks is not None:
                 # each pass also sends the callbacks of runs that ended elsewhere (a dead owner's,
                 # finalized interrupted by a reaper)
@@ -98,6 +114,13 @@ class Kernel:
             # at start: every pending callback whose run has ended, those the start pass just
             # finalized interrupted included
             self.callbacks.scan()
+
+    def stop_service(self) -> None:
+        """What a serving process stops on a graceful exit: the periodic GC, the reclaimer and the
+        reaper. Each stop only signals its thread; none waits for a pass already running."""
+        for service in (self.gc_loop, self.reclaimer, self.reaper):
+            if service is not None:
+                service.stop()
 
 
 def _chain(first: Callable[[], None] | None, then: Callable[[], None]) -> Callable[[], None]:
@@ -469,6 +492,7 @@ def run_server(
         idempotency_ttl_s: float | None = None,
         after: dict[str, Any] | None = None,
         callback: str | None = None,
+        drop_scratch: str | None = None,
     ) -> dict[str, Any]:
         """Start a plugin run and optionally wait for a status frame."""
         return _wire_result(
@@ -485,6 +509,7 @@ def run_server(
                 after=after,
                 observe=_progress_relay(),
                 callback=callback,
+                drop_scratch=drop_scratch,
             )
         )
 
@@ -570,6 +595,13 @@ def run_server(
     if not kernel.profile.restricted:
         mcp.tool(publish_plugin)
 
+    # Registered last so the earlier tools keep their positions in tools/list (golden S0). It
+    # deletes a directory tree, so it runs on a worker thread like the other calls on run dirs.
+    @mcp.tool
+    async def drop_scratch(run_id: str) -> dict[str, Any]:
+        """Free a finished run's scratch (work/) now; its record, result and artifacts are kept. Optional: succeeded runs are freed automatically; failed runs after keep_failed_work_hours."""  # noqa: E501
+        return _wire_result(await asyncio.to_thread(kernel.control.drop_scratch, run_id))
+
     @mcp.resource(
         VIEW_CATALOG_URI,
         name="view_catalog",
@@ -592,5 +624,8 @@ def run_server(
 
     server = _http_server(mcp, token, sock, kernel)
     print(f"{LISTENING_PREFIX}{LOOPBACK_HOST}:{bound}", file=sys.stderr, flush=True)
-    asyncio.run(server.serve(sockets=[sock]))
+    try:
+        asyncio.run(server.serve(sockets=[sock]))
+    finally:
+        kernel.stop_service()
     return 0

@@ -10,7 +10,7 @@
 
 ## What Trestle is
 
-Trestle is a **local execution kernel** with a **fixed MCP surface** (ten tools). You run Python **plugins** via `run`, then pull **bounded evidence** via `query` and `fetch`. Evidence stays on disk; your context window gets small, honest slices.
+Trestle is a **local execution kernel** with a **fixed MCP surface** (eleven tools). You run Python **plugins** via `run`, then pull **bounded evidence** via `query` and `fetch`. Evidence stays on disk; your context window gets small, honest slices.
 
 You do **not** call plugin names as MCP tools. You do **not** use filesystem paths in `fetch`. Admission refusals never include a `run_id` — they are not failed runs.
 
@@ -98,7 +98,7 @@ also add a plugin at runtime with `publish_plugin`.
 
 ---
 
-## Ten tools (frozen — do not invent more)
+## Eleven tools (frozen — do not invent more)
 
 | Tool | Use when |
 |------|----------|
@@ -108,6 +108,7 @@ also add a plugin at runtime with `publish_plugin`.
 | `query` | Named view over run history (bounded rows) |
 | `fetch` | Bytes of one handle (result, artifact, summary continuation) |
 | `pin` / `unpin` | Retention policy |
+| `drop_scratch` | Free a finished run's scratch (`work/`) now (optional) |
 | `list_plugins` | Catalog names only — no schemas |
 | `describe_plugin` | One plugin's schema and metadata |
 | `publish_plugin` | Create or update a plugin from Python source |
@@ -125,7 +126,7 @@ An operator may run Trestle with `[profile] mode = "restricted"` ([`security.md`
 | `admission.not_allowlisted` | Plugin is not on the operator's allowlist (no `run_id`, nothing spawned) | Run an allowlisted plugin (ask the operator which); arguments cannot widen the list |
 | `projection.not_owner` | cancel for a run another session started while that session is still open | Leave it; the run continues. Once its session has ended you may cancel it if it blocks you. |
 
-The full profile (default) is unchanged: ten tools, any published plugin, any run cancellable.
+The full profile (default) is unchanged: eleven tools, any published plugin, any run cancellable.
 
 ---
 
@@ -721,9 +722,25 @@ Since v0.3.1 a key's expiry is fixed once, at admission, and recorded with the r
 
 | Role | Surface | Notes |
 |------|---------|-------|
-| **Agent** | MCP ten tools (the service's endpoint) | Retrieval-first; bounded slices |
-| **Operator (CLI)** | `trestle doctor`, `pin`, `unpin`, `recover`, `cancel` | Retention, diagnostics and the unscoped cancel |
+| **Agent** | MCP eleven tools (the service's endpoint) | Retrieval-first; bounded slices |
+| **Operator (CLI)** | `trestle doctor`, `pin`, `unpin`, `recover`, `purge`, `cancel` | Retention, diagnostics, freeing disk and the unscoped cancel |
 | **Operator (HTTP)** | `trestle ops serve` + console UI | Read-only sessions/telemetry — [`operator-sessions-telemetry.md`](operator-sessions-telemetry.md) |
+
+**What a finished run keeps (retention).** Three tiers: `work/` (scratch) goes seconds after a
+**succeeded** run settles; a run that did not succeed keeps it `retention.keep_failed_work_hours`
+(168) so it can be debugged. Nothing is needed from agents; optionally `run(..., drop_scratch=...)`
+sets the run's policy: `"on_success"` (the default), `"always"` (reclaim even on failure) or
+`"never"` (until metadata expiry or the storage cap); any other value is `admission.invalid_args`. A join
+keeps the first run's policy. `drop_scratch(run_id)` frees a settled run's `work/` now, whatever its
+policy, and answers `freed_bytes`; it keeps the record, result and artifacts, and is refused
+`projection.invalid_handle` (unknown run), `projection.not_finalized` (not settled yet, retryable)
+or `projection.drop_scratch_pinned` (pinned by run id). Artifacts live
+`artifact_days` (7) unless pinned, and the record (`query` and `fetch` evidence) lives
+`metadata_days` (180) unless pinned. Do not rely on anything a plugin left outside what it declared
+as an output: files refused as artifacts (over the count or byte caps) are gone once the run
+settles. `pin` of an id that does not exist is refused `projection.invalid_handle`. Freeing disk is
+the operator's `trestle purge` ([`install.md`](install.md#what-a-run-keeps-and-trestle-purge)); no
+MCP tool deletes runs.
 
 Agents reach evidence **only** through MCP. Operator HTTP does not expose `run`.
 

@@ -261,7 +261,11 @@ DIAMOND_PATHS = ("", "left", "left/shared", "right")  # `right/shared` is `left/
 
 @pytest.fixture
 def mcp(tmp_path: Path) -> Iterator[mcp_host.McpHost]:
-    with mcp_host.McpHost(home=tmp_path / "host-home", timeout_s=HOST_TIMEOUT_S) as host:
+    home = tmp_path / "host-home"
+    home.mkdir()
+    # purge design (drop_scratch): keep a succeeded run's work/, where these cases read tamper.log
+    (home / "config.toml").write_text("[retention]\nkeep_work_hours = 1\n", encoding="utf-8")
+    with mcp_host.McpHost(home=home, timeout_s=HOST_TIMEOUT_S) as host:
         yield host
 
 

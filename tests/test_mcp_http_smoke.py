@@ -45,7 +45,7 @@ def test_streamable_http_serve_golden_path(smoke_home: Path) -> None:
         try:
             async with Client(transport=mcp_host.http_transport(smoke_home, port)) as client:
                 tools = await client.list_tools()
-                assert len(tools) == 10
+                assert len(tools) == 11  # the ten S0 tools plus drop_scratch (purge design)
                 query = next(tool for tool in tools if tool.name == "query")
                 assert set(query.inputSchema["properties"]["view"]["enum"]) == VIEW_NAMES
                 fetch = next(tool for tool in tools if tool.name == "fetch")
@@ -151,7 +151,7 @@ def test_two_servers_on_port_zero_get_two_ports(smoke_home: Path, tmp_path: Path
                 await asyncio.gather(*(tools(h, p) for h, p in zip(homes, ports, strict=True)))
             )
 
-        assert asyncio.run(both()) == [10, 10]
+        assert asyncio.run(both()) == [11, 11]
     finally:
         for proc, _ in servers:
             mcp_host.stop_http(proc)
@@ -199,7 +199,7 @@ def test_http_empty_catalog_includes_bootstrap_fields() -> None:
         try:
             async with Client(transport=mcp_host.http_transport(home, port)) as client:
                 tools = await client.list_tools()
-                assert len(tools) == 10
+                assert len(tools) == 11  # the ten S0 tools plus drop_scratch (purge design)
 
                 catalog = (await client.call_tool("list_plugins", {})).data
                 assert catalog["items"] == []

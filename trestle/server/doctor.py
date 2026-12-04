@@ -17,7 +17,7 @@ from trestle.server.config import (
 )
 from trestle.server.credential_store import StoreError
 from trestle.server.credentials import GRANT_CURRENT, grant_status, load_credentials
-from trestle.server.gc import GCReport, count_runs, run_gc
+from trestle.server.gc import GCReport, count_runs, dir_size, run_gc
 from trestle.server.home import (
     admission_holder,
     check_home,
@@ -76,6 +76,9 @@ class DoctorReport:
             f"  artifact_retention_days: {self.config.retention.artifact_days}",
             f"  abandoned_retention_hours: {self.config.retention.abandoned_hours}",
             f"  storage_cap_bytes: {self.config.retention.storage_cap_bytes}",
+            f"  keep_work_hours: {self.config.retention.keep_work_hours}",
+            f"  keep_failed_work_hours: {self.config.retention.keep_failed_work_hours}",
+            f"  gc_interval_minutes: {self.config.retention.gc_interval_minutes}",
             f"  idempotency_ttl_s: {self.config.idempotency_ttl_s}",
             f"  service_log: {self.config.service_log}",
             "runs:",
@@ -113,17 +116,25 @@ class DoctorReport:
         for warning in self.warnings:
             rows.append(f"warning: {warning}")
         if self.gc is not None:
-            rows.extend(
-                [
-                    "gc:",
-                    f"  runs_examined: {self.gc.runs_examined}",
-                    f"  runs_removed: {self.gc.runs_removed}",
-                    f"  artifacts_collected: {self.gc.artifacts_collected}",
-                    f"  snapshots_removed: {self.gc.snapshots_removed}",
-                    f"  bytes_freed: {self.gc.bytes_freed}",
-                ]
-            )
+            rows.append("gc:")
+            rows.extend(f"  {line}" for line in gc_lines(self.gc))
         return rows
+
+
+def gc_lines(report: GCReport) -> list[str]:
+    """One `name: value` line per GC report field, `kept` by reason (doctor --gc, recover)."""
+    rows = [
+        f"runs_examined: {report.runs_examined}",
+        f"runs_removed: {report.runs_removed}",
+        f"work_dirs_removed: {report.work_dirs_removed}",
+        f"scratch_bytes_freed: {report.scratch_bytes_freed}",
+        f"artifacts_collected: {report.artifacts_collected}",
+        f"snapshots_removed: {report.snapshots_removed}",
+        f"trash_swept: {report.trash_swept}",
+        f"bytes_freed: {report.bytes_freed}",
+    ]
+    rows.extend(f"kept_{reason}: {count}" for reason, count in sorted(report.kept.items()))
+    return rows
 
 
 def build_doctor_report(
@@ -152,7 +163,7 @@ def build_doctor_report(
     if gc_report is not None:
         storage_bytes = gc_report.storage_bytes
     else:
-        storage_bytes = _storage_bytes(trestle_home)
+        storage_bytes = dir_size(trestle_home / "runs") + dir_size(trestle_home / "snapshots")
     health = "ok"
     # a run in flight, a held one included (Feature 3), degrades health
     if any(run_counts.get(state, 0) for state in ("running", "held")):
@@ -358,18 +369,6 @@ def run_recover(*, home: str | None = None) -> int:
     print(f"reaped: {len(reaped.reaped)}")
     print(f"live runs left: {reaped.left_live}")
     print("recovery complete")
-    print(f"gc runs_removed: {gc_report.runs_removed}")
-    print(f"gc artifacts_collected: {gc_report.artifacts_collected}")
+    for line in gc_lines(gc_report):
+        print(f"gc {line}")
     return 0
-
-
-def _storage_bytes(home: Path) -> int:
-    total = 0
-    for root_name in ("runs", "snapshots"):
-        root = home / root_name
-        if not root.exists():
-            continue
-        for path in root.rglob("*"):
-            if path.is_file():
-                total += path.stat().st_size
-    return total

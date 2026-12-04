@@ -27,7 +27,7 @@ from trestle.server import home as home_mod
 from trestle.server import idempotency
 from trestle.server.config import RetentionConfig, TrestleConfig
 from trestle.server.doctor import build_doctor_report
-from trestle.server.gc import run_gc
+from trestle.server.gc import SNAPSHOT_GRACE_S, run_gc
 from trestle.server.home import (
     GC_LOCK,
     HomeRefused,
@@ -415,7 +415,9 @@ def test_gc_runs_one_at_a_time_and_keeps_snapshots_live_servers_serve(tmp_path: 
         kernel.reaper.stop()
         kernel.server_lock.close()
     assert live_servers(home) == []
-    assert run_gc(home).snapshots_removed == len(snapshots)
+    # past the snapshot grace (purge design): fresh snapshots are kept for SNAPSHOT_GRACE_S
+    later = time.time() + SNAPSHOT_GRACE_S + 1
+    assert run_gc(home, now=later).snapshots_removed == len(snapshots)
 
 
 def test_pool_size_is_read_from_config_at_each_admission(

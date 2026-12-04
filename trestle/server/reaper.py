@@ -59,6 +59,9 @@ class Reaper:
     # each pass writes this server's `seen_at` (rule 5's reserve) through this hook
     # (`Scheduler.seen`)
     on_pass: Callable[[], None] | None = None
+    # called with the run id of every run whose marker a pass removes (purge design section 1:
+    # the scratch reclaimer's second feed); None-safe, exceptions swallowed
+    on_finished: Callable[[str], None] | None = None
     _wake: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
     _thread: threading.Thread | None = field(default=None, repr=False, compare=False)
     _stop: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
@@ -160,9 +163,9 @@ class Reaper:
     def _clean_under_lock(
         self, finished: list[str], orphans: list[str], scan_debris: bool, report: ReapReport
     ) -> None:
+        gone = list(finished)
         try:
             with homes.admission_lock(self.home):
-                gone = list(finished)
                 for run_id in finished:
                     homes.remove_marker(self.home, run_id)
                     report.markers_removed += 1
@@ -190,6 +193,18 @@ class Reaper:
                     pools.write_sched(self.home, state)
         except homes.HomeBusy:
             report.busy = True  # tried again at the next pass
+            return
+        self._notify_finished(gone)
+
+    def _notify_finished(self, run_ids: list[str]) -> None:
+        """Called after the admission lock is released, so a hook never runs under it."""
+        if self.on_finished is None:
+            return
+        for run_id in run_ids:
+            try:
+                self.on_finished(run_id)
+            except Exception:  # noqa: BLE001 (a hook failure never fails a pass)
+                continue
 
 
 def _remove_admission_debris(home: Path) -> int:

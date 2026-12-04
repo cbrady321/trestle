@@ -17,7 +17,7 @@ Bearer <agent token>`. Nothing in this playbook runs `trestle`.
 
 ### Verify attach
 
-1. The host shows ten tools (nine under the restricted profile: no `publish_plugin`).
+1. The host shows eleven tools (ten under the restricted profile: no `publish_plugin`).
 2. `query(view="status")` answers with the service's `version`, `profile` and `draining: false`.
 3. `list_plugins` lists at least `echo`. An empty catalog carries a `catalog_hint`: report it
    to the operator.
@@ -56,7 +56,7 @@ Typical successful path:
 
 ---
 
-## 2. Ten tools (frozen MCP surface)
+## 2. Eleven tools (frozen MCP surface)
 
 | Tool | Use when |
 |------|----------|
@@ -66,6 +66,7 @@ Typical successful path:
 | `query` | Named view over run history (bounded rows) |
 | `fetch` | Bytes of one handle (result, artifact, summary continuation) |
 | `pin` / `unpin` | Retention policy |
+| `drop_scratch` | Free a finished run's scratch (`work/`) now (optional) |
 | `list_plugins` | Catalog names only — no schemas; includes `plugin_search_paths`; `catalog_hint` when empty |
 | `describe_plugin` | One plugin's schema and metadata |
 | `publish_plugin` | Create or update a plugin from Python source at runtime |
@@ -332,7 +333,7 @@ Manual MCP check: `list_plugins` → `run(echo)` → `fetch({run_id}/result, jso
 
 | Role | Surface | Notes |
 |------|---------|-------|
-| **Agent** | MCP ten tools (the service's endpoint) | Retrieval-first; bounded slices |
+| **Agent** | MCP eleven tools (the service's endpoint) | Retrieval-first; bounded slices |
 | **Operator (CLI)** | `trestle doctor`, `pin`, `unpin`, `recover`, `cancel` | Retention, diagnostics and the unscoped cancel |
 | **Operator (HTTP)** | `trestle ops serve` + `console/web/` | Read-only sessions/telemetry — see [`operator-sessions-telemetry.md`](operator-sessions-telemetry.md) |
 

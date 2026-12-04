@@ -65,6 +65,10 @@ class AdmitRequest:
     # Run callbacks: the URL POSTed once the run has ended (None: no callback); not part of a
     # key's identity
     callback: str | None = None
+    # Purge design (agents, 2026-12-04): when the run's scratch (`work/`) goes once it settles:
+    # "on_success" (the default), "always" or "never" (None: the default; not part of a key's
+    # identity, a join keeps the first run's policy)
+    drop_scratch: str | None = None
 
 
 @dataclass

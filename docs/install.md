@@ -325,6 +325,47 @@ them. Each serving process keeps `servers/<server_id>.lock` and, while any of th
 opened has ended with a live run naming it, `servers/<server_id>.sessions.json` (ended session ids
 only; see [`security.md`](security.md#sessions)).
 
+### What a run keeps, and `trestle purge`
+
+A run's footprint has three tiers with three lifetimes:
+
+| Tier | Path | Lives until |
+|---|---|---|
+| scratch | `run/work/` | the run settles (plus `retention.keep_work_hours`, default 0) |
+| artifacts | `run/evidence/artifacts/<id>` | `artifact_days` (7), or a pin |
+| record | the rest of `run/evidence/` | `metadata_days` (180), or a pin, or a live idempotency key |
+
+A run is settled when it has no live marker, a terminal row and finalized evidence. The service
+removes a settled run's `work/` seconds after it ends (the scratch reclaimer) and runs a retention
+pass every `retention.gc_interval_minutes` (default 60; 0 turns the loop off; the first pass comes
+1 to 5 minutes after the service starts). A run pinned by run id keeps its `work/`; a run pinned
+only through an artifact keeps the artifact and loses its `work/`. Outputs a run produced but
+Trestle refused to store as artifacts (over the count or byte caps, or binaries holding a secret)
+go with `work/`. Set `keep_work_hours` to keep scratch for a while when debugging:
+
+```toml
+[retention]
+keep_work_hours = 0          # scratch kept after a run settles
+gc_interval_minutes = 60     # 0 disables the in-service GC loop, otherwise >= 1
+```
+
+The environment overrides are `TRESTLE_KEEP_WORK_HOURS` and `TRESTLE_GC_INTERVAL_MINUTES`.
+
+To free space now, run `trestle purge`:
+
+```
+trestle purge [--home H] [--dry-run] [--json]   # scratch of every settled run (ignores keep_work_hours)
+trestle purge --older-than 7d                   # plus whole settled runs finished more than 7 days ago
+trestle purge --all                             # plus every settled run
+```
+
+In every mode it keeps a run that is not settled, a run pinned by id, a pinned artifact, a run whose
+idempotency key is live and a run with a pending callback; the output counts those by reason. It
+works while the service runs and serializes with the service's GC on `locks/gc.lock`. Exit codes:
+0 when it ran (even if items were kept), 75 when a GC pass held the lock for two minutes (try again
+shortly), 1 on an error such as a bad `--older-than`. `trestle doctor --gc` and `trestle recover`
+run the same retention pass and print the same fields.
+
 <!-- K-14 -->
 **Type checking.** `mypy` runs at zero errors and is gated in CI by its own `typecheck` job. The gate needs the workflow packs installed (`pip install -e ".[dev,packs]"`): `trestle_packs` ships a `py.typed` marker so `import trestle_packs` type-checks, and with `.[dev]` alone the package is absent and `mypy` reports `import-not-found`. Run it locally the same way: `pip install -e ".[dev,packs]" && mypy`.
 <!-- /K-14 -->

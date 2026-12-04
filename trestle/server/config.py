@@ -66,6 +66,19 @@ class RetentionConfig:
     artifact_days: int = 7
     abandoned_hours: int = 24
     storage_cap_bytes: int = 10 * _GB
+    # purge design: a settled run's `work/` is kept this long (0: reclaimed at once) when it
+    # succeeded or its drop_scratch policy is "always"; a failed "on_success" run's for
+    # `keep_failed_work_hours`
+    keep_work_hours: int = 0
+    keep_failed_work_hours: int = 168
+    # the in-service GC loop's period; 0 disables it
+    gc_interval_minutes: int = 60
+
+    def __post_init__(self) -> None:
+        for name in ("keep_work_hours", "keep_failed_work_hours", "gc_interval_minutes"):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise ValueError(f"retention {name} must be an integer >= 0, got {value!r}")
 
 
 @dataclass(frozen=True)
@@ -130,6 +143,15 @@ class TrestleConfig:
                 artifact_days=artifact_days,
                 abandoned_hours=abandoned_hours,
                 storage_cap_bytes=storage_cap_bytes,
+                keep_work_hours=_env_retention(
+                    "TRESTLE_KEEP_WORK_HOURS", retention.keep_work_hours
+                ),
+                keep_failed_work_hours=_env_retention(
+                    "TRESTLE_KEEP_FAILED_WORK_HOURS", retention.keep_failed_work_hours
+                ),
+                gc_interval_minutes=_env_retention(
+                    "TRESTLE_GC_INTERVAL_MINUTES", retention.gc_interval_minutes
+                ),
             ),
             idempotency_ttl_s=ttl,
             service_log=self.service_log,
@@ -174,6 +196,9 @@ def load_config(home: Path) -> TrestleConfig:
                     artifact_days=artifact_days,
                     abandoned_hours=abandoned_hours,
                     storage_cap_bytes=storage_cap_bytes,
+                    keep_work_hours=_toml_retention(retention_raw, "keep_work_hours"),
+                    keep_failed_work_hours=_toml_retention(retention_raw, "keep_failed_work_hours"),
+                    gc_interval_minutes=_toml_retention(retention_raw, "gc_interval_minutes"),
                 ),
                 idempotency_ttl_s=int(raw.get("idempotency_ttl_s", cfg.idempotency_ttl_s)),
                 service_log=_optional_path(raw.get("service_log")),
@@ -328,6 +353,31 @@ def _env_int(name: str, default: int) -> int:
     if raw is None:
         return default
     return int(raw)
+
+
+def _toml_retention(raw: dict[str, object], name: str) -> int:
+    """A purge-design `[retention]` key: an integer >= 0 (default when absent); anything else
+    stops the load."""
+    default = getattr(RetentionConfig(), name)
+    value = raw.get(name, default)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise ValueError(f"config.toml [retention] {name} must be an integer >= 0, got {value!r}")
+    return value
+
+
+def _env_retention(name: str, default: int) -> int:
+    """The environment override of a purge-design retention key: an integer >= 0, else the load
+    stops."""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be an integer >= 0, got {raw!r}") from None
+    if value < 0:
+        raise ValueError(f"{name} must be an integer >= 0, got {raw!r}")
+    return value
 
 
 def _optional_path(raw: object) -> Path | None:

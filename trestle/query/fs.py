@@ -31,7 +31,7 @@ from trestle.server.ledger import (
 from trestle.server.live import attached_artifacts, latest_progress
 from trestle.server.mcp_sessions import SessionReader
 from trestle.server.pins import PinStore
-from trestle.server.recovery import find_run_dir
+from trestle.server.recovery import open_run
 from trestle.server.runstate import trusted_state
 
 _FAILURE_STATES = TERMINAL_KINDS - frozenset({"succeeded"})
@@ -226,10 +226,10 @@ class FilesystemQueryBackend:
         joining = idempotency.lookup(self.home, key)
         rows: list[dict[str, object]] = []
         for entry in idempotency.read_entries(self.home, key):
-            run_dir = find_run_dir(self.home, entry.run_id)
-            if run_dir is None:
+            opened = open_run(self.home, entry.run_id)
+            if opened is None:
                 continue
-            row = self._run_by_key_row(key, entry, run_dir, joining)
+            row = self._run_by_key_row(key, entry, *opened, joining)
             if row is not None:
                 rows.append(row)
         token = hashlib.sha256(
@@ -266,11 +266,12 @@ class FilesystemQueryBackend:
         key: str,
         entry: idempotency.KeyEntry,
         run_dir: Path,
+        ledger: RunLedger,
         joining: idempotency.KeyEntry | None,
     ) -> dict[str, object] | None:
         st = trusted_state(run_dir)
         if st is None:  # no state.json (an old run), or a dead owner's: the ledger says
-            st = state_record(evidence_dir(run_dir), RunLedger.open(ledger_path(run_dir)).records)
+            st = state_record(evidence_dir(run_dir), ledger.records)
         if st is None:
             return None
         state = str(st["state"])

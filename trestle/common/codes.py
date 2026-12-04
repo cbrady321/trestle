@@ -45,6 +45,9 @@ OUTSIDE_WINDOW = "projection.outside_window"
 CANCEL_ACCEPTED = "projection.cancel_accepted"
 PIN_ACCEPTED = "projection.pin_accepted"
 UNPIN_ACCEPTED = "projection.unpin_accepted"
+# Purge design (agents, 2026-12-04): `drop_scratch` named a run pinned by run id (a pin keeps the
+# run as it is, scratch included); nothing is freed, not retryable until it is unpinned.
+DROP_SCRATCH_PINNED = "projection.drop_scratch_pinned"
 NOT_FINALIZED = "projection.not_finalized"
 CURSOR_EXPIRED = "projection.cursor_expired"
 INVALID_VIEW = "projection.invalid_view"
