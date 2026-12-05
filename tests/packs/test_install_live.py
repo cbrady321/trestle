@@ -55,7 +55,9 @@ def _installer(home: Path, host: FakeHost) -> Installer:
 
 @needs_git
 def test_git_install_at_tag_copies_one_commit(repo: Path, pack_home: Path, host: FakeHost) -> None:
-    entry = _installer(pack_home, host).install(f"file://{repo}@v1.0.0#packs/acme_stack", owner="company")
+    entry = _installer(pack_home, host).install(
+        f"file://{repo}@v1.0.0#packs/acme_stack", owner="company"
+    )
     copy = pack_home / "packs" / "company" / "acme_stack"
     assert Path(entry.pack_dir) == copy
     assert (copy / "plugins" / "acme_up.py").is_file()

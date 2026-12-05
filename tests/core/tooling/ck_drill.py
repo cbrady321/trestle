@@ -40,7 +40,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -544,13 +544,22 @@ def derive_patch(repo: Path, decline: dict[str, Any], lane_globs: list[str], spa
     else:
         pair = switch["command"]
         pattern = re.compile(rf"^(\s*(?:- )?run: ){re.escape(pair['from'])}\s*$", re.M)
-        hits = [
-            f
-            for f in diff
-            if fence_mod.glob_match(f, lane_globs)
-            and (repo / f).is_file()
-            and pattern.search((repo / f).read_text())
-        ]
+
+        def command_hits(files: Iterable[str]) -> list[str]:
+            return [
+                f
+                for f in files
+                if fence_mod.glob_match(f, lane_globs)
+                and (repo / f).is_file()
+                and pattern.search((repo / f).read_text())
+            ]
+
+        hits = command_hits(diff)
+        if not hits and span.landing is None:
+            # the CK merge is not in this history (origin was recreated from one root commit on
+            # 2026-10-28, so a plain clone has no CK landing and an empty push span): the step
+            # it gated lives in the lane's tracked files at HEAD
+            hits = command_hits(_git(repo, "ls-files").splitlines())
         if not hits:
             raise DrillFailure(f"no command step {pair['from']!r} in the CK merge's files")
         for f in hits:

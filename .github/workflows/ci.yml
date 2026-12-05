@@ -336,7 +336,9 @@ jobs:
       - run: pytest -q tests/proof/drift/test_sa15_d2_surfaces.py tests/proof/selftest/test_d2.py
         env:
           TRESTLE_PROOF_GATE: ci-d2
-      - run: python -m tests.proof.differ d2 --reader s0
+      # the S0 reader (5fbdd2f) left origin when it was recreated from one root commit on
+      # 2026-10-28; the oldest public reader is that root, v0.7.1 (f464630b)
+      - run: python -m tests.proof.differ d2 --reader f464630b
       - uses: actions/upload-artifact@v4
         with:
           name: proof-results-ci-d2
