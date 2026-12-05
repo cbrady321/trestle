@@ -22,6 +22,8 @@ from trestle.server.procident import Attribution, GroupStop
 
 REPO = Path(__file__).resolve().parents[3]
 DOC = REPO / "docs" / "agents.md"
+# built, not literal: the CK-8 decline drill greps the tree for the opening marker
+K8_OPEN, K8_CLOSE = "<!-- " + "K-8 -->", "<!-- /" + "K-8 -->"
 
 
 @pytest.fixture(autouse=True)
@@ -179,7 +181,7 @@ def test_reap_on_success_switch_is_read_at_the_success_path(
 @pytest.mark.proves("WR-PROOF-10", "WR-PROOF-10:K-8", "core", "core", "INSPECT", "CI")
 def test_k8_block_is_documented_and_the_switch_defaults_on() -> None:
     text = DOC.read_text(encoding="utf-8")
-    assert text.count("<!-- K-8 -->") == 1 and text.count("<!-- /K-8 -->") == 1
-    block = text.split("<!-- K-8 -->")[1].split("<!-- /K-8 -->")[0]
+    assert text.count(K8_OPEN) == 1 and text.count(K8_CLOSE) == 1
+    block = text.split(K8_OPEN)[1].split(K8_CLOSE)[0]
     assert "K-8" in block and "REAP_ON_SUCCESS" in block and "succeeded" in block
     assert conductor.REAP_ON_SUCCESS is True
